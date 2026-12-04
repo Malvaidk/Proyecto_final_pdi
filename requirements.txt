@@ -1,0 +1,6 @@
+nicegui>=2.0
+opencv-python
+numpy
+matplotlib
+scikit-image
+Pillow
