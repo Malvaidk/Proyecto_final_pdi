@@ -31,7 +31,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 from PIL import Image, ImageTk  # noqa: E402
 
-from pdi_pipeline import Parametros, procesar  # noqa: E402
+from pipeline import Parametros, procesar  # noqa: E402
 
 BASE = Path(__file__).resolve().parent
 DIR_IMAGENES = BASE / "Imagenes"

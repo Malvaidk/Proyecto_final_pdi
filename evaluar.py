@@ -22,7 +22,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from pdi_pipeline import Parametros, descriptores_glcm, procesar  # noqa: E402
+from pipeline import Parametros, descriptores_glcm, procesar  # noqa: E402
 
 BASE = Path(__file__).resolve().parent
 DIR_IMG = BASE / "Imagenes"
