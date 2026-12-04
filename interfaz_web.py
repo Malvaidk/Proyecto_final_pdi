@@ -1,6 +1,11 @@
 """
 interfaz_web.py
-Rediseño visual de la interfaz (Figma -> web con Material Design).
+Interfaz web del detector de tiraderos (tema claro).
+
+* Flujo guiado: barra de 7 etapas; cada etapa muestra qué hace, su fórmula, sus
+  parámetros y sus imágenes, con botones Anterior / Siguiente.
+* Lista lateral con todas las imágenes y el % de área detectado en cada una.
+* Comparador antes/después en la etapa Resultado e inspector con las métricas.
 
 * Usa NiceGUI (Quasar = componentes Material Design) y corre en el navegador.
 * NO modifica la lógica: sigue llamando a pipeline.procesar() con los mismos parámetros,
@@ -33,7 +38,7 @@ DIR_MASCARAS = BASE / "Mascaras"
 DIR_RESULTADOS = BASE / "Resultados"
 EXTENSIONES = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff")
 
-AZUL = "#4A72AB"
+VERDE = "#0B6B45"
 OSCURO = "#2B2B2B"
 HIST = "__HIST__"
 
@@ -142,8 +147,8 @@ def histograma_uri(r) -> str:
     fig = Figure(figsize=(5.2, 3.9), dpi=110, facecolor="white")
     ax = fig.add_subplot(111)
     x = np.arange(256)
-    ax.fill_between(x, r.histograma_antes, color=AZUL, alpha=0.16)
-    ax.plot(x, r.histograma_antes, color=AZUL, lw=1.5, label="Original")
+    ax.fill_between(x, r.histograma_antes, color=VERDE, alpha=0.16)
+    ax.plot(x, r.histograma_antes, color=VERDE, lw=1.5, label="Original")
     ax.plot(x, r.histograma_despues, color="#E4572E", lw=1.5, label="Gamma + CLAHE")
     ax.set_xlim(0, 255)
     ax.set_xlabel("Nivel de gris r_k", fontsize=8, color="#475569")
@@ -229,132 +234,169 @@ def guardar_sync(r, nombre: str) -> Path:
 
 
 # ======================================================================================
-# Estilos (Figma: azul #4A72AB, fondo rosado, placeholders grises, botón oscuro)
+# Contenido de cada etapa (flujo guiado)
+# ======================================================================================
+INFO_ETAPAS = {
+    "Punto a Punto": (
+        "Corrige la iluminación",
+        "La corrección gamma y CLAHE ecualizan el histograma por bloques, así la zona al sol "
+        "y la zona en sombra quedan con un contraste parecido antes de medir textura.",
+        ["s = 255 · (r / 255)^γ", "CLAHE: ecualización por bloques con límite de recorte"]),
+    "Espacial": (
+        "Mide el desorden local",
+        "Bordes, desviación estándar local y coherencia de orientación. La coherencia separa "
+        "los bordes rectos (edificios, autos, postes) de los bordes en todas direcciones de "
+        "un montón de basura.",
+        ["σ(x,y) = √( E[f²] − E[f]² )", "C = (λ₁ − λ₂) / (λ₁ + λ₂)"]),
+    "Frecuencia": (
+        "Filtra en el dominio de Fourier",
+        "Un pasa-banda gaussiano deja solo los objetos de tamaño medio: quita la iluminación "
+        "(frecuencias bajas) y el grano de grava y JPEG (frecuencias altas).",
+        ["H(u,v) = e^(−D²/2D_alto²) − e^(−D²/2D_bajo²)", "g = IFFT{ H · F }"]),
+    "Color": (
+        "Usa el color cuando existe",
+        "En fotos a color, la variación de matiz y los objetos claros apoyan a la textura, y "
+        "el índice de exceso de verde resta el pasto. En fotos en blanco y negro se omite.",
+        ["ExG = 2g − r − b"]),
+    "Segmentación": (
+        "Fusiona rasgos y umbraliza",
+        "Bordes, energía de banda y desviación local se combinan en un mapa; Otsu elige el "
+        "umbral que mejor separa basura de fondo.",
+        ["T = (0.30·D + 0.45·E + 0.25·σ) · (1 − C)", "σ²_B(T) = ω₀ ω₁ (μ₀ − μ₁)²"]),
+    "Morfología": (
+        "Limpia y agrupa la máscara",
+        "La apertura quita manchas pequeñas, el cierre une el montón en una sola región, el "
+        "relleno tapa huecos y las componentes conexas filtran por área y forma.",
+        ["A ∘ B = (A ⊖ B) ⊕ B", "A • B = (A ⊕ B) ⊖ B"]),
+    "Resultado": (
+        "Resultado final",
+        "Arrastra el control para comparar la foto original con la región detectada.",
+        []),
+}
+
+NIVEL_CLASE = {"SIN TIRADERO": "sin", "BAJO": "bajo", "MEDIO": "medio", "ALTO": "alto"}
+
+
+def miniatura_uri(r, ancho: int = 160) -> str:
+    img = r.superpuesta
+    h = int(img.shape[0] * ancho / img.shape[1])
+    return bgr_a_uri(cv2.resize(img, (ancho, h), interpolation=cv2.INTER_AREA))
+
+
+# ======================================================================================
+# Estilos: tema claro, acento verde
 # ======================================================================================
 HEAD = """
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{
-  --azul:#4A72AB; --azul-700:#3C5E91; --azul-800:#2F4C75; --azul-100:#E7EEF8;
-  --fondo:#FFF4F2; --placeholder:#D9D9D9; --oscuro:#2B2B2B; --texto:#1E2A3A; --suave:#5B6B80;
-  --f-display:'Architects Daughter','Segoe Print','Comic Sans MS',cursive;
-  --f-ui:'Roboto','Segoe UI',system-ui,sans-serif;
-  --sombra-1:0 1px 3px rgba(31,50,80,.22),0 2px 8px rgba(31,50,80,.10);
-  --sombra-2:0 6px 20px rgba(31,50,80,.22);
+  --fondo:#F5F6F8; --sup:#FFFFFF; --borde:#E3E6EA; --borde-2:#D5D9DF;
+  --tinta:#15181D; --suave:#5B636E; --tenue:#6B7380;
+  --verde:#0B6B45; --verde-50:#E7F4EE; --verde-vivo:#16A34A;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
 }
-html,body,.q-page,.nicegui-content{background:var(--fondo)!important;font-family:var(--f-ui);color:var(--texto)}
+html,body,.q-page,.nicegui-content{background:var(--fondo)!important;font-family:Inter,system-ui,sans-serif;color:var(--tinta)}
 .nicegui-content{padding:0!important;gap:0!important;align-items:stretch!important;width:100%}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.pdi-loader{position:fixed!important;top:0;left:0;right:0;z-index:3000;height:3px}
 
-/* ---------- encabezado ---------- */
-.pdi-header{background:var(--azul);color:#fff;display:flex;align-items:center;justify-content:space-between;
-  gap:16px;padding:0 32px;min-height:92px;box-shadow:var(--sombra-1)}
-.pdi-title{font-family:var(--f-display);font-size:clamp(1.35rem,2.3vw,2.15rem);line-height:1.15}
-.pdi-sub{font-size:.74rem;letter-spacing:.14em;text-transform:uppercase;opacity:.8;margin-top:4px}
-.pdi-team{font-family:var(--f-display);font-size:1.45rem;padding:4px 20px;white-space:nowrap;
-  border:1.5px solid rgba(255,255,255,.55);border-radius:999px}
-.pdi-loader{position:fixed!important;top:0;left:0;right:0;z-index:3000;height:4px}
+/* encabezado */
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:12px 24px;background:var(--sup);
+  border-bottom:1px solid var(--borde);position:sticky;top:0;z-index:20}
+.marca{display:flex;align-items:center;gap:10px}
+.marca-ico{width:30px;height:30px;border-radius:8px;border:2px solid var(--verde);display:flex;align-items:center;justify-content:center;color:var(--verde)}
+.marca-t{font-weight:700;font-size:16px;letter-spacing:-.01em;line-height:1.1}
+.marca-s{font-size:12px;color:var(--suave)}
+.top .espacio{flex:1}
+.top .q-btn{font-size:13px}
 
-/* ---------- rejilla general ---------- */
-.pdi-body{display:grid;grid-template-columns:300px minmax(0,1fr) 304px;
-  grid-template-areas:"side nav nav" "side main right";grid-template-rows:auto 1fr;
-  gap:20px 24px;padding:22px 24px 36px;align-items:start}
-.pdi-side{grid-area:side;position:sticky;top:16px;display:flex;flex-direction:column;gap:16px;
-  max-height:calc(100vh - 32px)}
-.pdi-nav{grid-area:nav;min-width:0}
-.pdi-main{grid-area:main;min-width:0}
-.pdi-right{grid-area:right;display:flex;flex-direction:column;gap:16px;min-width:0}
+/* rejilla */
+.cuerpo{display:grid;grid-template-columns:250px minmax(0,1fr) 300px;gap:20px;padding:20px 24px 32px;align-items:start}
+.col-izq,.col-der{position:sticky;top:76px;display:flex;flex-direction:column;gap:16px}
+.caja{background:var(--sup);border:1px solid var(--borde);border-radius:12px;padding:16px}
+.rotulo{font-size:11px;font-weight:600;color:var(--suave);letter-spacing:.08em;text-transform:uppercase}
 
-/* ---------- paneles azules ---------- */
-.pdi-panel{background:var(--azul);color:#fff;border-radius:16px;padding:16px 18px 18px;box-shadow:var(--sombra-1)}
-.panel-title{display:block;font-family:var(--f-display);font-size:1.2rem;margin-bottom:12px}
-.pdi-panel .q-field{color:var(--texto)}
-.pdi-panel .q-field__native,.pdi-panel .q-field__input,.pdi-panel .q-select__dropdown-icon{color:var(--texto)!important}
-.ajustes{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
-.ajustes-scroll{overflow-y:auto;min-height:0;padding:4px 6px 0 2px;margin-right:-6px}
-.ajustes-scroll::-webkit-scrollbar{width:6px}
-.ajustes-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.35);border-radius:6px}
-.ctl{padding:8px 0 2px}
-.ctl-fila{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ctl-label{font-size:.9rem;line-height:1.2}
-.ctl-valor{font-size:.8rem;font-weight:500;font-variant-numeric:tabular-nums;
-  background:rgba(255,255,255,.2);padding:1px 9px;border-radius:8px}
-.ctl-rango{display:flex;justify-content:space-between;font-size:.68rem;opacity:.7;margin-top:-2px}
-.aviso{display:flex;align-items:center;gap:6px;font-size:.78rem;margin-top:10px;padding:6px 10px;
-  border-radius:10px;background:rgba(255,255,255,.16)}
-.acciones{display:flex;gap:8px;margin-top:12px}
-.acciones>*{flex:1}
+/* lista de imágenes con % */
+.lista{display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:calc(100vh - 220px);overflow-y:auto;margin-right:-6px;padding-right:6px}
+.item{display:flex;gap:10px;align-items:center;padding:6px;border-radius:10px;cursor:pointer;border:1px solid transparent;transition:background .15s}
+.item:hover{background:#F1F3F6}
+.item.activo{background:var(--verde-50);border-color:#BFE3CF}
+.item img{width:58px;height:42px;object-fit:cover;border-radius:6px;background:#E9ECF0;flex:none}
+.item .ph{width:58px;height:42px;border-radius:6px;background:#E9ECF0;flex:none}
+.item-txt{flex:1;min-width:0}
+.item-fila{display:flex;justify-content:space-between;gap:6px;font-size:13px;font-weight:500}
+.item-nom{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.barra{height:5px;background:#E6EAF0;border-radius:3px;margin-top:6px;overflow:hidden}
+.barra>div{height:5px;border-radius:3px}
+.b-alto{background:#C2410C}.b-medio{background:#D97706}.b-bajo{background:#0B6B45}.b-sin{background:#94A3B8}
 
-/* ---------- pestañas ---------- */
-.pdi-tabs.q-tabs{background:var(--azul);color:#fff;border-radius:16px;padding:8px 10px;box-shadow:var(--sombra-1)}
-.pdi-tabs .q-tab{min-height:42px;padding:0 18px;border-radius:12px;font-family:var(--f-display);font-size:1.08rem}
-.pdi-tabs .q-tab--active{box-shadow:0 1px 3px rgba(0,0,0,.25)}
-.pdi-tabs .q-tab__indicator{display:none}
+/* barra de etapas */
+.pasos{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:18px}
+.paso{border-top:3px solid var(--borde-2);padding-top:8px;cursor:pointer;background:none;border-left:0;border-right:0;border-bottom:0;text-align:left;font-family:inherit;color:inherit}
+.paso .n{font-size:11px;font-weight:600;color:var(--tenue)}
+.paso .t{font-size:13px;color:var(--suave)}
+.paso.hecho{border-top-color:var(--verde)}.paso.hecho .n{color:var(--verde)}
+.paso.actual{border-top-color:var(--tinta)}.paso.actual .n{color:var(--tinta)}.paso.actual .t{color:var(--tinta);font-weight:600}
 
-/* ---------- tarjetas de etapa ---------- */
-.pdi-grid{display:grid;gap:20px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.pdi-grid.cols-1{grid-template-columns:minmax(0,1fr)}
-.pdi-grid.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
-.stage{border-radius:14px!important;overflow:hidden;background:#fff;box-shadow:var(--sombra-1)!important;
-  transition:box-shadow .2s ease,transform .2s ease}
-.stage:hover{box-shadow:var(--sombra-2)!important;transform:translateY(-2px)}
-.stage-frame{position:relative;background:var(--placeholder);cursor:zoom-in;width:100%}
-.stage-frame.vacio{aspect-ratio:4/3;cursor:default;display:flex;align-items:center;justify-content:center;color:#8C8C8C}
-.stage-zoom{position:absolute!important;right:10px;top:10px;color:#fff;background:rgba(30,42,58,.65);
-  border-radius:999px;padding:4px;opacity:0;transition:opacity .2s}
-.stage:hover .stage-zoom{opacity:1}
-.stage-cap{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;width:100%}
-.stage-name{font-weight:500;font-size:.92rem}
-.stage-chip{font-size:.7rem;font-weight:500;background:var(--azul-100);color:var(--azul-800);padding:2px 10px;border-radius:999px;white-space:nowrap}
-.pdi-vacio{display:flex;flex-direction:column;align-items:center;gap:6px;padding:64px 24px;text-align:center;
-  background:#fff;border-radius:14px;box-shadow:var(--sombra-1);color:var(--suave)}
-.pdi-vacio .t{font-weight:500;font-size:1.05rem;color:var(--texto)}
+/* vista de etapa */
+.etapa{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:20px;align-items:start}
+.etapa.ancha{grid-template-columns:minmax(0,1fr)}
+.etapa.ancha .explica{flex-direction:row!important;flex-wrap:wrap;align-items:flex-end;justify-content:space-between}
+.explica h2{margin:4px 0 0;font-size:28px;line-height:1.15;letter-spacing:-.02em;font-weight:700}
+.explica p{margin:10px 0 0;font-size:14.5px;line-height:1.6;color:#3C434D}
+.formula{font-family:var(--mono);font-size:13.5px;line-height:1.8}
+.ctl{padding:6px 0 4px}
+.ctl-fila{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.ctl-valor{font-family:var(--mono);font-size:12.5px}
+.aviso{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:10px;padding:8px 10px;border-radius:8px;background:#FEF6E7;color:#8A5300}
+.nav-btns{display:flex;gap:10px}
+.nav-btns>*{flex:1}
+.salidas{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.tarjeta{background:var(--sup);border:1px solid var(--borde);border-radius:12px;overflow:hidden}
+.marco{position:relative;cursor:zoom-in;background:#EEF0F3}
+.marco .zoom{position:absolute;right:8px;top:8px;background:rgba(21,24,29,.65);color:#fff;border-radius:999px;padding:4px;opacity:0;transition:opacity .15s}
+.tarjeta:hover .zoom{opacity:1}
+.pie{display:flex;justify-content:space-between;gap:8px;padding:9px 12px;font-size:13px}
+.pie .chip{font-size:11px;color:var(--suave)}
+.vacio{display:flex;flex-direction:column;align-items:center;gap:6px;padding:56px 24px;text-align:center;color:var(--suave);background:var(--sup);border:1px dashed var(--borde-2);border-radius:12px}
 
-/* ---------- métricas inferiores ---------- */
-.pdi-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:24px}
-.metric{background:var(--azul);color:#fff;border-radius:14px;padding:12px 18px;box-shadow:var(--sombra-1);min-width:0}
-.metric-k{font-family:var(--f-display);font-size:1rem}
-.metric-v{font-size:1.4rem;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* comparador antes/después */
+.comp{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--borde);background:#000;user-select:none}
+.comp img{display:block;width:100%;height:auto}
+.comp .encima{position:absolute;inset:0}
+.comp .linea{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.25);pointer-events:none}
+.comp .et{position:absolute;top:10px;background:rgba(255,255,255,.92);padding:4px 9px;border-radius:6px;font-size:12px;font-weight:500}
 
-/* ---------- resumen y regiones ---------- */
-.kv{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 0;
-  border-bottom:1px solid rgba(255,255,255,.16);font-size:.86rem}
-.kv:last-child{border-bottom:none}
-.kv .k{opacity:.82}
-.kv .v{font-weight:500;font-variant-numeric:tabular-nums;text-align:right;word-break:break-all}
-.sub-title{font-family:var(--f-display);font-size:1rem;margin:14px 0 2px;opacity:.95}
-.hint{display:flex;gap:8px;font-size:.8rem;opacity:.85;margin-top:12px;line-height:1.35}
-.nivel{display:inline-block;padding:1px 11px;border-radius:999px;background:#fff;font-weight:700;font-size:.76rem;letter-spacing:.05em}
-.nivel-sin{color:#1B6E3C}.nivel-bajo{color:#8A6D00}.nivel-medio{color:#B45309}.nivel-alto{color:#B3261E}
-.regiones{max-height:420px;overflow-y:auto;margin-right:-6px;padding-right:6px}
-.regiones::-webkit-scrollbar{width:6px}
-.regiones::-webkit-scrollbar-thumb{background:rgba(255,255,255,.35);border-radius:6px}
-.region{background:rgba(255,255,255,.11);border-radius:12px;padding:10px 12px;margin-bottom:10px}
-.region-id{font-family:var(--f-display);font-size:1rem;margin-bottom:6px}
-.region-datos{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;font-size:.8rem}
-.region-datos span{display:flex;justify-content:space-between;gap:6px}
-.region-datos .rv{font-weight:500;font-variant-numeric:tabular-nums}
-.region-datos .rk{opacity:.78}
-.descartadas{font-size:.78rem;opacity:.85;line-height:1.5;margin-top:4px}
+/* inspector */
+.grande{font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.03em;font-size:48px;font-weight:700;color:var(--verde);line-height:1}
+.grande small{font-size:22px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.nivel{border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;letter-spacing:.04em}
+.nivel-alto{background:#FFEDD5;color:#9A3412}.nivel-medio{background:#FEF3C7;color:#92400E}
+.nivel-bajo{background:var(--verde-50);color:var(--verde)}.nivel-sin{background:#EEF2F6;color:#475569}
+.chip-g{border-radius:6px;padding:3px 8px;font-size:11px;background:#EEF0F3;color:#3C434D}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.kpi{background:#F6F7F9;border-radius:8px;padding:10px}
+.kpi .k{font-size:11.5px;color:var(--suave)}
+.kpi .v{font-family:var(--mono);font-size:16px;margin-top:3px}
+.nota{border:1px dashed var(--borde-2);border-radius:10px;padding:12px;font-size:12.5px;color:var(--suave);line-height:1.5}
+.kv{display:flex;justify-content:space-between;font-size:13px;padding:5px 0;border-bottom:1px solid #EEF0F3}
+.kv:last-child{border-bottom:0}
+.kv .v{font-family:var(--mono)}
 
-/* ---------- ventanas ---------- */
-.zoom-card{width:min(94vw,1280px);max-width:94vw!important;border-radius:16px!important}
+/* diálogos */
+.zoom-card{width:min(94vw,1280px);max-width:94vw!important;border-radius:14px!important}
 .anot-img{width:min(88vw,1000px);cursor:crosshair}
 
-/* ---------- adaptación a pantallas pequeñas ---------- */
-@media (max-width:1500px){.pdi-grid.cols-3{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:1180px){
-  .pdi-body{grid-template-columns:minmax(0,1fr);grid-template-areas:"side" "nav" "main" "right"}
-  .pdi-side{position:static;max-height:none}
-  .ajustes-scroll{max-height:none}
-}
-@media (max-width:760px){
-  .pdi-header{padding:14px 18px;min-height:0}
-  .pdi-grid,.pdi-grid.cols-3{grid-template-columns:minmax(0,1fr)}
-  .pdi-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-@media (prefers-reduced-motion:reduce){.stage,.stage-zoom{transition:none}}
+/* pantallas medianas y chicas */
+@media (max-width:1380px){.cuerpo{grid-template-columns:230px minmax(0,1fr)}.col-der{grid-column:1 / -1;position:static;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}}
+@media (max-width:1100px){.etapa{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:860px){.cuerpo{grid-template-columns:minmax(0,1fr);padding:16px}.col-izq{position:static}
+  .lista{flex-direction:row;overflow-x:auto;max-height:none}.item{flex:0 0 200px}
+  .pasos{grid-template-columns:repeat(4,minmax(0,1fr))}.salidas{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 """
 
@@ -374,8 +416,9 @@ class Estado:
         self.cache: dict[str, str] = {}
         self.valores: dict = Parametros().a_dict()
         self.pestana = "Punto a Punto"
-        self.seccion = "Punto a Punto"
         self.ocupado = False
+        self.lote: dict[str, dict] = {}       # nombre -> {"pct", "nivel", "mini"}
+        self.corte = 50                        # posición del comparador (%)
 
     def parametros(self) -> Parametros:
         p = Parametros()
@@ -398,12 +441,13 @@ def fmt(v: float, entero: bool) -> str:
 @ui.page("/")
 def pagina() -> None:
     ui.add_head_html(HEAD)
-    ui.colors(primary=AZUL, secondary=OSCURO)
+    ui.colors(primary=VERDE, secondary=OSCURO)
     S = Estado()
-    W: dict = {}          # referencias a widgets que se actualizan desde los manejadores
+    W: dict = {}
     defaults = Parametros()
+    etapas = list(PESTANAS)
 
-    # ------------------------------------------------------------------ ventana de zoom
+    # ------------------------------------------------------------------ zoom
     with ui.dialog() as dialogo_zoom, ui.card().classes("zoom-card"):
         with ui.row().classes("w-full items-center justify-between no-wrap"):
             W["zoom_titulo"] = ui.label().classes("text-subtitle1 text-weight-medium")
@@ -415,198 +459,267 @@ def pagina() -> None:
         W["zoom_img"].set_source(uri)
         dialogo_zoom.open()
 
-    # ------------------------------------------------------------------ vistas dinámicas
     def uri_de(clave: str, titulo: str, img) -> str:
         if clave not in S.cache:
             S.cache[clave] = histograma_uri(S.resultado) if clave == HIST \
                 else etapa_a_uri(titulo, img)
         return S.cache[clave]
 
-    def tarjeta_etapa(titulo: str, numero: str, uri: str | None) -> None:
-        with ui.card().tight().classes("stage"):
+    # ------------------------------------------------------------------ lista de imágenes (%)
+    @ui.refreshable
+    def vista_lista() -> None:
+        nombres = imagenes_repo() + [n for n in S.subidas if n not in imagenes_repo()]
+        with ui.element("div").classes("lista"):
+            for nombre in nombres:
+                dato = S.lote.get(nombre)
+                clase = "item activo" if nombre == S.nombre else "item"
+                fila = ui.element("div").classes(clase).props(
+                    f'role="button" tabindex="0" aria-label="Abrir {nombre}"')
+                with fila:
+                    if dato:
+                        ui.html(f'<img src="{dato["mini"]}" alt="">')
+                    else:
+                        ui.element("div").classes("ph")
+                    with ui.element("div").classes("item-txt"):
+                        with ui.element("div").classes("item-fila"):
+                            ui.label(Path(nombre).stem).classes("item-nom")
+                            ui.label(f'{dato["pct"]:.1f} %' if dato else "…").classes("mono")
+                        with ui.element("div").classes("barra"):
+                            if dato:
+                                ui.element("div").classes(
+                                    f'b-{NIVEL_CLASE[dato["nivel"]]}').style(
+                                    f'width:{min(100, dato["pct"]):.1f}%')
+                fila.on("click", lambda _=None, n=nombre: seleccionar(n))
+                fila.on("keydown.enter", lambda _=None, n=nombre: seleccionar(n))
+
+    def registrar_en_lote(nombre: str, r) -> None:
+        S.lote[nombre] = {"pct": r.porcentaje_area, "nivel": nivel_de(r.porcentaje_area),
+                          "mini": miniatura_uri(r)}
+
+    async def analizar_lote() -> None:
+        """Analiza en segundo plano todas las imágenes con los parámetros por defecto
+        para mostrar el % detectado de cada una en la lista."""
+        for nombre in imagenes_repo():
+            if nombre in S.lote:
+                continue
+            bgr = cv2.imread(str(DIR_IMAGENES / nombre))
+            if bgr is None:
+                continue
+            r = await run.io_bound(procesar, bgr, Parametros(), None)
+            registrar_en_lote(nombre, r)
+            vista_lista.refresh()
+
+    # ------------------------------------------------------------------ barra de etapas
+    @ui.refreshable
+    def vista_pasos() -> None:
+        actual = etapas.index(S.pestana)
+        with ui.element("nav").classes("pasos").props('aria-label="Etapas"'):
+            for i, nombre in enumerate(etapas):
+                clase = "paso actual" if i == actual else ("paso hecho" if i < actual else "paso")
+                boton = ui.element("button").classes(clase)
+                with boton:
+                    ui.label(f"{i + 1:02d}" + (" ✓" if i < actual else "")).classes("n")
+                    ui.label(nombre).classes("t")
+                boton.on("click", lambda _=None, n=nombre: ir_a(n))
+
+    # ------------------------------------------------------------------ vista de la etapa
+    def tarjeta(titulo: str, numero: str, uri: str | None) -> None:
+        with ui.element("div").classes("tarjeta"):
             if uri is None:
-                with ui.element("div").classes("stage-frame vacio"):
-                    ui.icon("image", size="40px")
+                with ui.element("div").classes("marco").style("aspect-ratio:4/3"):
+                    pass
             else:
-                marco = ui.element("div").classes("stage-frame")
+                marco = ui.element("div").classes("marco")
                 with marco:
                     ui.image(uri).props("fit=contain ratio=1.3333 no-spinner")
-                    ui.icon("zoom_in", size="22px").classes("stage-zoom")
+                    ui.icon("zoom_in", size="20px").classes("zoom")
                 marco.on("click", lambda _=None, t=titulo, u=uri: ampliar(t, u))
-            with ui.element("div").classes("stage-cap"):
-                ui.label(titulo).classes("stage-name")
-                ui.label(f"Etapa {numero}").classes("stage-chip")
+            with ui.element("div").classes("pie"):
+                ui.label(titulo)
+                ui.label(f"etapa {numero}").classes("chip")
 
-    @ui.refreshable
-    def vista_central() -> None:
-        r = S.resultado
-        claves = PESTANAS[S.pestana]
-        if r is not None and S.pestana == "Color" and not r.es_color:
-            with ui.element("div").classes("pdi-vacio"):
-                ui.icon("palette", size="48px")
-                ui.label("La imagen está en blanco y negro").classes("t")
-                ui.label("La etapa de color no aplica y se omite.")
+    def controles() -> None:
+        specs = SECCIONES.get(S.pestana, [])
+        if not specs:
             return
-        elementos: list[tuple[str, str, str | None]] = []
-        for c in claves:
-            if r is None:                                  # aún sin análisis: placeholders grises
-                titulo = "Histogramas p(r_k)" if c == HIST else c[2:]
-                elementos.append((titulo, "2" if c == HIST else c[0], None))
-            elif c == HIST:
-                elementos.append(("Histogramas p(r_k)", "2", uri_de(HIST, "", None)))
-            else:
-                t, img = buscar_etapa(r, c)
-                if img is not None:
-                    elementos.append((t[2:], t[0], uri_de(t, t, img)))
-        n = len(elementos)
-        cols = 1 if n == 1 else (2 if n <= 4 else 3)
-        with ui.element("div").classes(f"pdi-grid cols-{cols}"):
-            for titulo, numero, uri in elementos:
-                tarjeta_etapa(titulo, numero, uri)
+        with ui.element("div").classes("caja"):
+            ui.label("Parámetros de esta etapa").classes("rotulo")
+            for spec in specs:
+                tipo, nombre, etiqueta = spec[0], spec[1], spec[2]
+                with ui.element("div").classes("ctl"):
+                    if tipo == "slider":
+                        _, _, _, minimo, maximo, paso = spec
+                        entero = isinstance(getattr(defaults, nombre), int)
+                        with ui.element("div").classes("ctl-fila"):
+                            ui.label(etiqueta)
+                            valor = ui.label(fmt(S.valores[nombre], entero)).classes("ctl-valor")
+
+                        def al_mover(e, nombre=nombre, entero=entero, valor=valor) -> None:
+                            v = int(round(e.value)) if entero else round(float(e.value), 4)
+                            S.valores[nombre] = v
+                            valor.set_text(fmt(v, entero))
+                            W["aviso"].set_visibility(True)
+
+                        ui.slider(min=minimo, max=maximo, step=paso, value=S.valores[nombre],
+                                  on_change=al_mover).props(
+                            "color=primary track-size=4px thumb-size=16px")
+                    elif tipo == "select":
+                        ui.label(etiqueta).classes("q-mb-xs").style("font-size:13px")
+
+                        def al_elegir(e, nombre=nombre) -> None:
+                            S.valores[nombre] = e.value
+                            W["aviso"].set_visibility(True)
+
+                        ui.select(spec[3], value=S.valores[nombre], on_change=al_elegir).props(
+                            "outlined dense options-dense").classes("w-full")
+                    else:
+                        def al_conmutar(e, nombre=nombre) -> None:
+                            S.valores[nombre] = bool(e.value)
+                            W["aviso"].set_visibility(True)
+
+                        ui.switch(etiqueta, value=bool(S.valores[nombre]),
+                                  on_change=al_conmutar).props("color=primary")
+
+    def comparador() -> None:
+        r = S.resultado
+        original = uri_de("cmp_original", "1 Original", r.etapas["1 Original"])
+        resultado = uri_de("cmp_resultado", "9 Resultado", r.etapas["9 Resultado"])
+        with ui.element("div").classes("comp"):
+            ui.html(f'<img src="{original}" alt="Foto original">')
+            encima = ui.element("div").classes("encima").style(
+                f"clip-path:inset(0 0 0 {S.corte}%)")
+            with encima:
+                ui.html(f'<img src="{resultado}" alt="Región detectada">')
+            linea = ui.element("div").classes("linea").style(f"left:{S.corte}%")
+            ui.label("Original").classes("et").style("left:10px")
+            ui.label("Detección").classes("et").style("right:10px;color:#0B6B45")
+
+        def mover(e) -> None:
+            S.corte = e.value
+            encima.style(f"clip-path:inset(0 0 0 {e.value}%)")
+            linea.style(f"left:{e.value}%")
+
+        ui.slider(min=0, max=100, step=1, value=S.corte, on_change=mover).props(
+            'color=primary aria-label="Comparar original y detección"')
 
     @ui.refreshable
-    def vista_metricas() -> None:
+    def vista_etapa() -> None:
         r = S.resultado
-        if r is None:
-            vals = ["—", "—", "—", "—"]
-        else:
-            nombre = S.nombre or ""
-            if len(nombre) > 22:
-                nombre = nombre[:19] + "..."
-            vals = [nombre, NIVELES[nivel_de(r.porcentaje_area)][0],
-                    f"{r.porcentaje_area:.2f} %", "Color" if r.es_color else "Blanco y negro"]
-        with ui.element("div").classes("pdi-metrics"):
-            for k, v in zip(("Imagen", "Nivel", "Área", "Tipo"), vals):
-                with ui.element("div").classes("metric"):
-                    ui.label(k).classes("metric-k")
-                    ui.label(v).classes("metric-v")
+        titulo, texto, formulas = INFO_ETAPAS[S.pestana]
+        i = etapas.index(S.pestana)
+        with ui.element("div").classes("etapa ancha" if S.pestana == "Resultado" else "etapa"):
+            # ---- explicación, fórmula, parámetros y navegación
+            with ui.element("section").classes("explica").style(
+                    "display:flex;flex-direction:column;gap:16px"):
+                with ui.element("div"):
+                    ui.label(f"Etapa {i + 1} de {len(etapas)} · {S.pestana}").classes(
+                        "rotulo").style("color:var(--verde)")
+                    ui.html(f"<h2>{titulo}</h2>")
+                    ui.html(f"<p>{texto}</p>")
+                if formulas:
+                    with ui.element("div").classes("caja"):
+                        for f in formulas:
+                            ui.label(f).classes("formula")
+                controles()
+                W["aviso"] = ui.element("div").classes("aviso")
+                with W["aviso"]:
+                    ui.icon("tune", size="16px")
+                    ui.label("Cambiaste parámetros: presiona Analizar para aplicarlos")
+                W["aviso"].set_visibility(False)
+                with ui.element("div").classes("nav-btns"):
+                    if i > 0:
+                        ui.button(f"← {etapas[i - 1]}", on_click=lambda: ir_a(etapas[i - 1])).props(
+                            "outline no-caps color=grey-9")
+                    if i < len(etapas) - 1:
+                        ui.button(f"{etapas[i + 1]} →", on_click=lambda: ir_a(etapas[i + 1])).props(
+                            "unelevated no-caps color=primary")
 
-    def fila(k: str, v: str) -> None:
+            # ---- salidas de la etapa
+            with ui.element("section"):
+                if r is None:
+                    with ui.element("div").classes("vacio"):
+                        ui.icon("hourglass_empty", size="36px")
+                        ui.label("Analizando la imagen…")
+                    return
+                if S.pestana == "Resultado":
+                    comparador()
+                    return
+                if S.pestana == "Color" and not r.es_color:
+                    with ui.element("div").classes("vacio"):
+                        ui.icon("palette", size="40px")
+                        ui.label("La imagen está en blanco y negro").style(
+                            "font-weight:600;color:var(--tinta)")
+                        ui.label("La etapa de color no aplica y se omite.")
+                    return
+                with ui.element("div").classes("salidas"):
+                    for c in PESTANAS[S.pestana]:
+                        if c == HIST:
+                            tarjeta("Histogramas p(r_k)", "2", uri_de(HIST, "", None))
+                        else:
+                            t, img = buscar_etapa(r, c)
+                            if img is not None:
+                                tarjeta(t[2:], t[0], uri_de(t, t, img))
+
+    # ------------------------------------------------------------------ inspector
+    def kv(k: str, v: str) -> None:
         with ui.element("div").classes("kv"):
-            ui.label(k).classes("k")
+            ui.label(k)
             ui.label(v).classes("v")
 
     @ui.refreshable
-    def vista_resumen() -> None:
+    def vista_inspector() -> None:
         r = S.resultado
-        with ui.element("section").classes("pdi-panel"):
-            ui.label("Resumen de análisis").classes("panel-title")
+        with ui.element("section").classes("caja").style("display:flex;flex-direction:column;gap:14px"):
+            ui.label("Resultado").classes("rotulo")
             if r is None:
-                ui.label("Aún no hay un análisis.").classes("hint")
+                ui.label("Aún no hay un análisis.").style("color:var(--suave);font-size:13px")
                 return
-            texto, clase = NIVELES[nivel_de(r.porcentaje_area)]
-            fila("Imagen", S.nombre or "")
-            fila("Tipo", "Color" if r.es_color else "Blanco y negro")
-            fila("Umbral Otsu ajustado", f"{r.umbral_otsu:.1f}")
-            fila("Área con residuos", f"{r.porcentaje_area:.2f} %")
-            with ui.element("div").classes("kv"):
-                ui.label("Nivel").classes("k")
-                ui.label(texto.upper()).classes(f"nivel nivel-{clase}")
-            if r.metricas:
-                ui.label("Contra máscara de referencia").classes("sub-title")
-                for k, v in r.metricas.items():
-                    fila(k, f"{v:.3f}")
-                cumple = r.metricas["IoU"] >= 0.60
-                with ui.element("div").classes("hint"):
-                    ui.icon("check_circle" if cumple else "info", size="18px")
-                    ui.label("Cumple la hipótesis IoU ≥ 0.60" if cumple
-                             else "No alcanza IoU ≥ 0.60")
+            with ui.element("div"):
+                ui.html(f'<div class="grande">{r.porcentaje_area:.1f}<small>%</small></div>')
+                ui.label("de la imagen con residuos").style(
+                    "font-size:12.5px;color:var(--suave);margin-top:6px")
+            nivel = nivel_de(r.porcentaje_area)
+            with ui.element("div").classes("chips"):
+                ui.label(f"NIVEL {NIVELES[nivel][0].upper()}").classes(
+                    f"nivel nivel-{NIVEL_CLASE[nivel]}")
+                ui.label("Color" if r.es_color else "Blanco y negro").classes("chip-g")
+            principal = max(r.regiones, key=lambda g: g["area"]) if r.regiones else {}
+            datos = [("Umbral Otsu", f"{r.umbral_otsu:.0f}"), ("Regiones", f"{len(r.regiones)}"),
+                     ("Circularidad", f"{principal.get('circularidad', 0):.2f}"),
+                     ("Solidez", f"{principal.get('solidez', 0):.2f}")]
+            with ui.element("div").classes("kpis"):
+                for k, v in datos:
+                    with ui.element("div").classes("kpi"):
+                        ui.label(k).classes("k")
+                        ui.label(v).classes("v")
+        with ui.element("section").classes("caja"):
+            ui.label("Textura GLCM · región principal").classes("rotulo")
+            if principal:
+                kv("Contraste", f"{principal.get('contraste', 0):.1f}")
+                kv("Homogeneidad", f"{principal.get('homogeneidad', 0):.3f}")
+                kv("Energía", f"{principal.get('energia', 0):.3f}")
+                kv("Entropía", f"{principal.get('entropia', 0):.2f}")
             else:
-                with ui.element("div").classes("hint"):
-                    ui.icon("info", size="18px")
-                    ui.label("Sin máscara de referencia: usa «Anotar máscara» para "
-                             "calcular IoU y Dice.")
+                ui.label("No se aceptó ninguna región.").style("font-size:13px;color:var(--suave)")
+        if r.metricas:
+            with ui.element("section").classes("caja"):
+                ui.label("Contra máscara de referencia").classes("rotulo")
+                for k, v in r.metricas.items():
+                    kv(k, f"{v:.3f}")
+                cumple = r.metricas["IoU"] >= 0.60
+                ui.label("Cumple la hipótesis IoU ≥ 0.60" if cumple else
+                         "No alcanza IoU ≥ 0.60").style(
+                    f"font-size:12.5px;margin-top:8px;color:{'#0B6B45' if cumple else '#9A3412'}")
+        else:
+            with ui.element("div").classes("nota"):
+                ui.label("Sin máscara de referencia. Usa «Anotar máscara» para calcular IoU y Dice.")
 
-    @ui.refreshable
-    def vista_regiones() -> None:
-        r = S.resultado
-        with ui.element("section").classes("pdi-panel"):
-            ui.label("Regiones aceptadas").classes("panel-title")
-            if r is None:
-                ui.label("Aún no hay regiones.").classes("hint")
-                return
-            if not r.regiones:
-                ui.label("No se aceptó ninguna región.").classes("hint")
-            with ui.element("div").classes("regiones"):
-                for g in r.regiones:
-                    datos = [("Área %", f"{g['area_pct']:.2f}"), ("Circ", f"{g['circularidad']:.2f}"),
-                             ("Solid", f"{g['solidez']:.2f}"), ("Aspec", f"{g['aspecto']:.2f}"),
-                             ("Contr", f"{g.get('contraste', 0):.1f}"),
-                             ("Energ", f"{g.get('energia', 0):.3f}"),
-                             ("Homog", f"{g.get('homogeneidad', 0):.3f}"),
-                             ("Entropía", f"{g.get('entropia', 0):.2f}")]
-                    with ui.element("div").classes("region"):
-                        ui.label(f"Región {g['id']}").classes("region-id")
-                        with ui.element("div").classes("region-datos"):
-                            for k, v in datos:
-                                with ui.element("span"):
-                                    ui.label(k).classes("rk")
-                                    ui.label(v).classes("rv")
-            p = S.params_usados
-            grandes = [g for g in r.descartadas
-                       if p is not None and g["area_pct"] >= p.area_min_pct * 0.5]
-            if grandes:
-                ui.label("Descartadas: " + ", ".join(
-                    f"#{g['id']} ({g['area_pct']:.1f}%, {g['motivo']})" for g in grandes)
-                ).classes("descartadas")
+    # ------------------------------------------------------------------ navegación y acciones
+    def ir_a(nombre: str) -> None:
+        S.pestana = nombre
+        vista_pasos.refresh()
+        vista_etapa.refresh()
 
-    # ------------------------------------------------------------------ ajustes
-    def marcar_sucio() -> None:
-        W["aviso"].set_visibility(True)
-
-    @ui.refreshable
-    def controles() -> None:
-        for spec in SECCIONES[S.seccion]:
-            tipo, nombre, etiqueta = spec[0], spec[1], spec[2]
-            with ui.element("div").classes("ctl"):
-                if tipo == "slider":
-                    _, _, _, minimo, maximo, paso = spec
-                    entero = isinstance(getattr(defaults, nombre), int)
-                    with ui.element("div").classes("ctl-fila"):
-                        ui.label(etiqueta).classes("ctl-label")
-                        valor = ui.label(fmt(S.valores[nombre], entero)).classes("ctl-valor")
-
-                    def al_mover(e, nombre=nombre, entero=entero, valor=valor) -> None:
-                        v = int(round(e.value)) if entero else round(float(e.value), 4)
-                        S.valores[nombre] = v
-                        valor.set_text(fmt(v, entero))
-                        marcar_sucio()
-
-                    ui.slider(min=minimo, max=maximo, step=paso, value=S.valores[nombre],
-                              on_change=al_mover).props(
-                        "color=grey-10 inner-track-color=blue-grey-1 selection-color=grey-10 "
-                        "thumb-color=grey-10 track-size=4px thumb-size=18px")
-                    with ui.element("div").classes("ctl-rango"):
-                        ui.label(fmt(minimo, entero))
-                        ui.label(fmt(maximo, entero))
-                elif tipo == "select":
-                    ui.label(etiqueta).classes("ctl-label q-mb-xs")
-
-                    def al_elegir(e, nombre=nombre) -> None:
-                        S.valores[nombre] = e.value
-                        marcar_sucio()
-
-                    ui.select(spec[3], value=S.valores[nombre], on_change=al_elegir).props(
-                        "outlined dense options-dense bg-color=white").classes("w-full")
-                else:  # switch
-                    def al_conmutar(e, nombre=nombre) -> None:
-                        S.valores[nombre] = bool(e.value)
-                        marcar_sucio()
-
-                    ui.switch(etiqueta, value=bool(S.valores[nombre]),
-                              on_change=al_conmutar).props("color=grey-10 keep-color dark")
-
-    def cambiar_seccion(valor: str) -> None:
-        S.seccion = valor
-        controles.refresh()
-
-    def cambiar_pestana(valor: str) -> None:
-        S.pestana = valor
-        vista_central.refresh()
-        if valor in SECCIONES and valor != S.seccion:
-            W["sel_seccion"].set_value(valor)      # mantiene "Ajustes" alineado con la pestaña
-
-    # ------------------------------------------------------------------ acciones
     async def analizar() -> None:
         if S.bgr is None or S.ocupado:
             return
@@ -621,18 +734,17 @@ def pagina() -> None:
             S.resultado = await run.io_bound(procesar, S.bgr, params, ref)
             S.params_usados = params
             S.cache = {}
-            W["aviso"].set_visibility(False)
-            vista_central.refresh()
-            vista_metricas.refresh()
-            vista_resumen.refresh()
-            vista_regiones.refresh()
+            registrar_en_lote(S.nombre, S.resultado)
+            vista_etapa.refresh()
+            vista_inspector.refresh()
+            vista_lista.refresh()
         except Exception as ex:  # noqa: BLE001
             ui.notify(f"No se pudo analizar la imagen: {ex}", type="negative")
         finally:
             S.ocupado = False
             W["loader"].set_visibility(False)
 
-    async def cargar(nombre: str) -> None:
+    async def seleccionar(nombre: str) -> None:
         bgr = S.subidas.get(nombre)
         if bgr is None:
             bgr = cv2.imread(str(DIR_IMAGENES / nombre))
@@ -640,11 +752,11 @@ def pagina() -> None:
             ui.notify(f"No se pudo leer {nombre}", type="negative")
             return
         S.nombre, S.bgr = nombre, bgr
+        S.resultado = None
+        vista_lista.refresh()
+        vista_etapa.refresh()
+        vista_inspector.refresh()
         await analizar()
-
-    async def al_cambiar_imagen(e) -> None:
-        if e.value:
-            await cargar(e.value)
 
     async def al_subir(e) -> None:
         if hasattr(e, "file"):                         # NiceGUI >= 3
@@ -657,18 +769,11 @@ def pagina() -> None:
             ui.notify(f"{nombre} no es una imagen válida", type="negative")
             return
         S.subidas[nombre] = bgr
-        combo = W["combo"]
-        anterior = combo.value
-        combo.options = imagenes_repo() + [n for n in S.subidas if n not in imagenes_repo()]
-        combo.update()
-        if anterior == nombre:
-            await cargar(nombre)
-        else:
-            combo.value = nombre                       # dispara al_cambiar_imagen
+        await seleccionar(nombre)
 
     async def restablecer() -> None:
         S.valores = Parametros().a_dict()
-        controles.refresh()
+        vista_etapa.refresh()
         await analizar()
 
     async def guardar() -> None:
@@ -768,84 +873,52 @@ def pagina() -> None:
 
     # ------------------------------------------------------------------ maquetación
     W["loader"] = ui.linear_progress(show_value=False).props(
-        "indeterminate color=white track-color=transparent").classes("pdi-loader")
+        "indeterminate color=primary track-color=transparent").classes("pdi-loader")
     W["loader"].set_visibility(False)
+    W["subir"] = ui.upload(on_upload=al_subir, auto_upload=True, max_files=1).props(
+        'accept="image/*"').classes("hidden")
 
-    with ui.element("header").classes("pdi-header"):
-        with ui.element("div"):
-            ui.label("Segmentación de tiraderos de basura clandestinos").classes("pdi-title")
-            ui.label("Procesamiento Digital de Imágenes · 4BM2 · ESCOM-IPN").classes("pdi-sub")
-        ui.label("Equipo 3").classes("pdi-team")
+    with ui.element("header").classes("top"):
+        with ui.element("div").classes("marca"):
+            with ui.element("div").classes("marca-ico"):
+                ui.icon("delete_outline", size="18px")
+            with ui.element("div"):
+                ui.html('<h1 class="marca-t" style="margin:0">Detector de tiraderos</h1>')
+                ui.label("Procesamiento Digital de Imágenes · 4BM2 · Equipo 3").classes("marca-s")
+        ui.element("div").classes("espacio")
+        ui.button("Subir imagen", icon="file_upload",
+                  on_click=lambda: W["subir"].run_method("pickFiles")).props(
+            "outline no-caps color=grey-9 size=sm padding='8px 12px'")
+        ui.button("Anotar máscara", icon="draw", on_click=abrir_anotador).props(
+            "outline no-caps color=grey-9 size=sm padding='8px 12px'")
+        ui.button("Guardar", icon="save", on_click=guardar).props(
+            "outline no-caps color=grey-9 size=sm padding='8px 12px'")
+        ui.button("Restablecer", icon="restart_alt", on_click=restablecer).props(
+            "flat no-caps color=grey-8 size=sm padding='8px 12px'")
+        ui.button("Analizar", icon="play_arrow", on_click=analizar).props(
+            "unelevated no-caps color=primary size=sm padding='8px 18px'")
 
-    with ui.element("div").classes("pdi-body"):
-        # ---- columna izquierda
-        with ui.element("aside").classes("pdi-side"):
-            with ui.element("section").classes("pdi-panel"):
-                ui.label("Imagen de entrada").classes("panel-title")
-                opciones = imagenes_repo()
-                W["combo"] = ui.select(opciones, value=opciones[0] if opciones else None,
-                                       on_change=al_cambiar_imagen).props(
-                    "outlined dense options-dense bg-color=white").classes("w-full")
-                W["subir"] = ui.upload(on_upload=al_subir, auto_upload=True, max_files=1).props(
-                    'accept="image/*"').classes("hidden")
-                ui.button("Elegir otra imagen", icon="file_upload",
-                          on_click=lambda: W["subir"].run_method("pickFiles")).props(
-                    "unelevated no-caps color=grey-10").classes("w-full q-mt-sm")
-
-            with ui.element("section").classes("pdi-panel ajustes"):
-                ui.label("Ajustes").classes("panel-title")
-                W["sel_seccion"] = ui.select(list(SECCIONES), value=S.seccion,
-                                             on_change=lambda e: cambiar_seccion(e.value)).props(
-                    "outlined dense options-dense bg-color=white").classes("w-full")
-                with ui.element("div").classes("ajustes-scroll"):
-                    controles()
-                W["aviso"] = ui.element("div").classes("aviso")
-                with W["aviso"]:
-                    ui.icon("edit", size="16px")
-                    ui.label("Hay cambios sin aplicar")
-                W["aviso"].set_visibility(False)
-                with ui.element("div").classes("acciones"):
-                    ui.button("Restaurar", icon="restart_alt", on_click=restablecer).props(
-                        "flat no-caps color=white")
-                    ui.button("Analizar", icon="play_arrow", on_click=analizar).props(
-                        "unelevated no-caps color=white text-color=primary")
-
-            with ui.element("section").classes("pdi-panel"):
-                ui.label("Herramientas").classes("panel-title")
-                ui.button("Anotar máscara de referencia", icon="draw",
-                          on_click=abrir_anotador).props("outline no-caps color=white").classes(
-                    "w-full")
-                ui.button("Guardar resultados", icon="save", on_click=guardar).props(
-                    "outline no-caps color=white").classes("w-full q-mt-sm")
-
-        # ---- pestañas
-        with ui.element("nav").classes("pdi-nav"):
-            with ui.tabs(value=S.pestana, on_change=lambda e: cambiar_pestana(e.value)).props(
-                    "active-bg-color=white active-color=primary indicator-color=transparent "
-                    "no-caps align=left mobile-arrows").classes("pdi-tabs"):
-                for nombre in PESTANAS:
-                    ui.tab(nombre, label=nombre)
-
-        # ---- centro
-        with ui.element("main").classes("pdi-main"):
-            vista_central()
-            vista_metricas()
-
-        # ---- columna derecha
-        with ui.element("aside").classes("pdi-right"):
-            vista_resumen()
-            vista_regiones()
+    with ui.element("div").classes("cuerpo"):
+        with ui.element("aside").classes("col-izq"):
+            with ui.element("section").classes("caja"):
+                ui.label("Imágenes · % detectado").classes("rotulo")
+                vista_lista()
+        with ui.element("main").style("min-width:0"):
+            vista_pasos()
+            vista_etapa()
+        with ui.element("aside").classes("col-der"):
+            vista_inspector()
 
     async def inicializar() -> None:
-        if W["combo"].value:
-            await cargar(W["combo"].value)
+        nombres = imagenes_repo()
+        if nombres:
+            await seleccionar(nombres[0])
+            await analizar_lote()
         else:
-            ui.notify("No hay imágenes en la carpeta Imagenes/. Usa «Elegir otra imagen».",
-                      type="info")
+            ui.notify("No hay imágenes en la carpeta Imagenes/. Usa «Subir imagen».", type="info")
 
     ui.timer(0.2, inicializar, once=True)
 
 
 if __name__ in {"__main__", "__mp_main__"}:
-    ui.run(title="Segmentación de tiraderos de basura clandestinos", favicon="🗑️",
-           reload=False, port=8080)
+    ui.run(title="Detector de tiraderos · PDI", favicon="🗑️", reload=False, port=8080)
