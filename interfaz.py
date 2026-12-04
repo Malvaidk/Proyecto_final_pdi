@@ -1,20 +1,3 @@
-"""
-gui_tiraderos.py
-Interfaz gráfica (Tkinter) para la detección de tiraderos clandestinos con PDI.
-Equipo 3 - 4BM2 - Procesamiento Digital de Imágenes (ESCOM-IPN)
-
-Ejecutar:   python gui_tiraderos.py
-
-Permite:
-  * Abrir una imagen (o elegir una de la carpeta Imagenes/).
-  * Ajustar los parámetros de cada etapa y ver el resultado de cada técnica en pestañas:
-      Punto a punto | Espacial | Frecuencial | Color | Segmentación | Morfología | Resultado
-  * Ver descriptores de forma y textura (GLCM) de cada región detectada.
-  * Anotar a mano una máscara de referencia (polígonos) y calcular IoU, Dice, precisión,
-    exhaustividad y F1.
-  * Guardar la máscara, la imagen con el contorno y un panel con todas las etapas.
-"""
-
 from __future__ import annotations
 
 import csv
@@ -156,9 +139,9 @@ class Anotador(tk.Toplevel):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Detección de tiraderos clandestinos con PDI - Equipo 3 (4BM2)")
-        self.geometry("1400x860")
-        self.minsize(1100, 700)
+        self.title("Proyecto Final")
+        self.geometry("1440x900")
+        self.minsize(1120, 740)
         self.ruta: Path | None = None
         self.bgr: np.ndarray | None = None
         self.resultado = None
@@ -169,7 +152,7 @@ class App(tk.Tk):
             self.combo.set(primeras[0].name)
             self.cargar(primeras[0])
 
-    # ---------------------------------------------------------------- construcción
+    # construcción
     def _imagenes_repo(self) -> list[Path]:
         if not DIR_IMAGENES.exists():
             return []
@@ -181,44 +164,125 @@ class App(tk.Tk):
             estilo.theme_use("clam")
         except tk.TclError:
             pass
+        fondo = "#eef3f8"
+        panel = "#ffffff"
+        texto = "#172b43"
+        tenue = "#64748b"
+        estilo.configure(".", font=("Segoe UI", 9))
+        estilo.configure("TFrame", background=fondo)
+        estilo.configure("TLabel", background=fondo, foreground=texto)
+        estilo.configure(
+            "TLabelframe", background=panel, bordercolor="#dbe4ee", relief="solid"
+        )
+        estilo.configure(
+            "TLabelframe.Label", background=panel, foreground="#334155",
+            font=("Segoe UI", 9, "bold")
+        )
+        estilo.configure("Card.TFrame", background=panel)
+        estilo.configure("MetricName.TLabel", background=panel, foreground=tenue,
+                         font=("Segoe UI", 8, "bold"))
+        estilo.configure("MetricValue.TLabel", background=panel, foreground=texto,
+                         font=("Segoe UI", 13, "bold"))
+        estilo.configure("Section.TLabel", font=("Segoe UI", 9, "bold"), foreground="#2563eb")
+        estilo.configure("TButton", padding=(9, 7))
+        estilo.configure(
+            "Accent.TButton", padding=(10, 10), background="#167d8d", foreground="#ffffff",
+            font=("Segoe UI", 10, "bold")
+        )
+        estilo.map(
+            "Accent.TButton",
+            background=[("active", "#126777"), ("pressed", "#0f5967")],
+        )
+        estilo.configure("TNotebook", background=fondo, borderwidth=0)
+        estilo.configure(
+            "TNotebook.Tab", padding=(13, 8), font=("Segoe UI", 9, "bold")
+        )
+        estilo.map(
+            "TNotebook.Tab",
+            background=[("selected", panel), ("!selected", "#e1e9f1")],
+            foreground=[("selected", "#126777"), ("!selected", "#52647a")],
+        )
+        self.configure(background=fondo)
 
-        izq = ttk.Frame(self, padding=6)
+        encabezado = tk.Frame(self, bg="#142b45", height=96)
+        encabezado.pack(fill="x")
+        encabezado.pack_propagate(False)
+        tk.Frame(encabezado, width=5, bg="#2dd4bf").pack(side="left", fill="y")
+        titulo = tk.Frame(encabezado, bg="#142b45")
+        titulo.pack(side="left", fill="both", expand=True, padx=(20, 0), pady=15)
+        tk.Label(
+            titulo, text="Segmentacion de tiraderos de basura clandestinos", bg="#142b45", fg="#f8fafc",
+            font=("Segoe UI", 19, "bold")
+        ).pack(anchor="w")
+        tk.Label(
+            encabezado, text="Equipo 3", bg="#203d5c", fg="#99f6e4",
+            font=("Segoe UI", 10, "bold"), padx=15, pady=8
+        ).pack(side="right", padx=24)
+
+        contenido = ttk.Frame(self, padding=(20, 16, 20, 18))
+        contenido.pack(fill="both", expand=True)
+        izq = ttk.Frame(contenido, padding=(0, 0, 15, 0), width=318)
         izq.pack(side="left", fill="y")
-        der = ttk.Frame(self, padding=(0, 6, 6, 6))
+        izq.pack_propagate(False)
+        der = ttk.Frame(contenido)
         der.pack(side="left", fill="both", expand=True)
 
-        # --- archivo
-        caja = ttk.LabelFrame(izq, text="Imagen", padding=6)
+        # archivo
+        caja = ttk.LabelFrame(izq, text="IMAGEN DE ENTRADA", padding=10)
         caja.pack(fill="x")
         self.combo = ttk.Combobox(caja, state="readonly", width=24,
                                   values=[p.name for p in self._imagenes_repo()])
-        self.combo.pack(fill="x")
+        self.combo.pack(fill="x", pady=(0, 6))
         self.combo.bind("<<ComboboxSelected>>",
                         lambda e: self.cargar(DIR_IMAGENES / self.combo.get()))
-        ttk.Button(caja, text="Abrir otra imagen…", command=self.abrir).pack(fill="x", pady=(4, 0))
+        ttk.Button(caja, text="Elegir otra imagen…", command=self.abrir).pack(fill="x")
 
-        # --- parámetros (con scroll)
-        contenedor = ttk.LabelFrame(izq, text="Parámetros", padding=2)
-        contenedor.pack(fill="both", expand=True, pady=6)
-        lienzo = tk.Canvas(contenedor, width=270, highlightthickness=0)
+        ttk.Button(
+            izq, text="▶  Analizar imagen", command=self.procesar, style="Accent.TButton"
+        ).pack(fill="x", pady=(9, 5))
+        self.boton_parametros = ttk.Button(
+            izq, text="Mostrar parámetros avanzados", command=self.alternar_parametros
+        )
+        self.boton_parametros.pack(fill="x")
+
+        # Parámetros avanzados (plegables y con scroll)
+        contenedor = ttk.LabelFrame(izq, text="AJUSTES", padding=6)
+        self.contenedor_parametros = contenedor
+        lienzo = tk.Canvas(
+            contenedor, width=275, highlightthickness=0, background=fondo
+        )
         scroll = ttk.Scrollbar(contenedor, orient="vertical", command=lienzo.yview)
         marco = ttk.Frame(lienzo)
         marco.bind("<Configure>", lambda e: lienzo.configure(scrollregion=lienzo.bbox("all")))
-        lienzo.create_window((0, 0), window=marco, anchor="nw")
+        ventana_parametros = lienzo.create_window((0, 0), window=marco, anchor="nw")
         lienzo.configure(yscrollcommand=scroll.set)
         lienzo.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
-        lienzo.bind_all("<MouseWheel>", lambda e: lienzo.yview_scroll(-e.delta // 120, "units"))
+        lienzo.bind(
+            "<Configure>",
+            lambda e: lienzo.itemconfigure(ventana_parametros, width=e.width),
+        )
+
+        def desplazar_parametros(e):
+            widget = self.winfo_containing(e.x_root, e.y_root)
+            while widget is not None:
+                if widget == marco:
+                    lienzo.yview_scroll(-int(e.delta / 120), "units")
+                    return "break"
+                widget = widget.master
+            return None
+
+        self.bind_all("<MouseWheel>", desplazar_parametros)
 
         d = Parametros()
 
         def seccion(t):
-            ttk.Label(marco, text=t, font=("TkDefaultFont", 9, "bold")).pack(anchor="w",
-                                                                             pady=(8, 0))
+            ttk.Separator(marco).pack(fill="x", pady=(10, 5))
+            ttk.Label(marco, text=t, style="Section.TLabel").pack(anchor="w", pady=(0, 3))
 
         def deslizador(nombre, etiqueta, desde, hasta, paso, entero=False):
             fila = ttk.Frame(marco)
-            fila.pack(fill="x")
+            fila.pack(fill="x", pady=2)
             var = tk.IntVar(value=getattr(d, nombre)) if entero else \
                 tk.DoubleVar(value=getattr(d, nombre))
             self.vars[nombre] = var
@@ -276,21 +340,53 @@ class App(tk.Tk):
         deslizador("area_min_pct", "Área mínima por región (%)", 0, 10, 0.1)
         deslizador("aspecto_max", "Relación de aspecto máxima", 2, 20, 0.5)
 
-        # --- acciones
-        acciones = ttk.Frame(izq)
-        acciones.pack(fill="x")
-        ttk.Button(acciones, text="▶ Procesar", command=self.procesar).pack(fill="x")
-        ttk.Button(acciones, text="Restablecer parámetros",
-                   command=self.restablecer).pack(fill="x", pady=2)
+        # acciones
+        acciones = ttk.LabelFrame(izq, text="HERRAMIENTAS", padding=8)
+        acciones.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(acciones, text="Anotar máscara de referencia",
-                   command=self.anotar).pack(fill="x", pady=2)
-        ttk.Button(acciones, text="Guardar resultados", command=self.guardar).pack(fill="x")
+                   command=self.anotar).pack(fill="x")
+        ttk.Button(acciones, text="Guardar resultados",
+                   command=self.guardar).pack(fill="x", pady=(5, 0))
+        ttk.Button(acciones, text="Restaurar valores",
+                   command=self.restablecer).pack(fill="x", pady=(5, 0))
+        self.acciones = acciones
 
-        # --- reporte de texto (se empaca primero, abajo, para que no lo aplaste el notebook)
-        self.texto = tk.Text(der, height=10, font=("Courier", 9), wrap="none")
-        self.texto.pack(side="bottom", fill="x", pady=(6, 0))
+        # reporte de texto
+        reporte = ttk.LabelFrame(der, text="Resumen del analisis", padding=6)
+        reporte.pack(side="bottom", fill="x", pady=(10, 0))
+        barra_vertical = ttk.Scrollbar(reporte, orient="vertical")
+        barra_horizontal = ttk.Scrollbar(reporte, orient="horizontal")
+        self.texto = tk.Text(
+            reporte, height=7, font=("Consolas", 9), wrap="none",
+            background="#ffffff", foreground=texto, insertbackground=texto,
+            relief="flat", padx=8, pady=6,
+            yscrollcommand=barra_vertical.set, xscrollcommand=barra_horizontal.set,
+        )
+        barra_vertical.configure(command=self.texto.yview)
+        barra_horizontal.configure(command=self.texto.xview)
+        barra_vertical.pack(side="right", fill="y")
+        barra_horizontal.pack(side="bottom", fill="x")
+        self.texto.pack(side="left", fill="both", expand=True)
 
-        # --- pestañas con figuras
+        metricas = ttk.Frame(der)
+        metricas.pack(side="top", fill="x", pady=(0, 9))
+        self.metricas_ui: dict[str, tk.StringVar] = {}
+        for clave, etiqueta in (
+            ("imagen", "IMAGEN"),
+            ("tipo", "TIPO"),
+            ("area", "ÁREA DETECTADA"),
+            ("nivel", "NIVEL"),
+        ):
+            tarjeta = ttk.Frame(metricas, style="Card.TFrame", padding=(12, 8))
+            tarjeta.pack(side="left", fill="x", expand=True, padx=(0, 8))
+            ttk.Label(tarjeta, text=etiqueta, style="MetricName.TLabel").pack(anchor="w")
+            valor = tk.StringVar(value="—")
+            ttk.Label(
+                tarjeta, textvariable=valor, style="MetricValue.TLabel"
+            ).pack(anchor="w", pady=(3, 0))
+            self.metricas_ui[clave] = valor
+
+        # pestañas con figuras
         self.nb = ttk.Notebook(der)
         self.nb.pack(fill="both", expand=True)
         self.figuras: dict[str, tuple[Figure, FigureCanvasTkAgg]] = {}
@@ -302,7 +398,17 @@ class App(tk.Tk):
             canvas.get_tk_widget().pack(fill="both", expand=True)
             self.figuras[nombre] = (fig, canvas)
 
-    # ---------------------------------------------------------------- acciones
+    def alternar_parametros(self):
+        if self.contenedor_parametros.winfo_manager():
+            self.contenedor_parametros.pack_forget()
+            self.boton_parametros.configure(text="Mostrar parámetros avanzados")
+        else:
+            self.contenedor_parametros.pack(
+                fill="both", expand=True, pady=6, before=self.acciones
+            )
+            self.boton_parametros.configure(text="Ocultar parámetros avanzados")
+
+    # acciones
     def parametros(self) -> Parametros:
         p = Parametros()
         for k, v in self.vars.items():
@@ -334,7 +440,7 @@ class App(tk.Tk):
             messagebox.showerror("Error", f"No se pudo leer {ruta}")
             return
         self.ruta, self.bgr = ruta, bgr
-        self.title(f"Detección de tiraderos clandestinos - {ruta.name}")
+        self.title(f"Segmentación de tiraderos de basura clandestinos - {ruta.name}")
         self.procesar()
 
     def procesar(self):
@@ -358,7 +464,7 @@ class App(tk.Tk):
             return
         Anotador(self, self.ruta, al_guardar=self.procesar)
 
-    # ---------------------------------------------------------------- dibujo
+    # dibujo
     def _etapa(self, clave: str):
         E = self.resultado.etapas
         if clave in E:
@@ -420,6 +526,13 @@ class App(tk.Tk):
         nivel = ("SIN TIRADERO" if r.porcentaje_area < 2 else
                  "BAJO" if r.porcentaje_area < 10 else
                  "MEDIO" if r.porcentaje_area < 25 else "ALTO")
+        nombre_imagen = self.ruta.name
+        if len(nombre_imagen) > 22:
+            nombre_imagen = nombre_imagen[:19] + "..."
+        self.metricas_ui["imagen"].set(nombre_imagen)
+        self.metricas_ui["tipo"].set("Color" if r.es_color else "Blanco y negro")
+        self.metricas_ui["area"].set(f"{r.porcentaje_area:.2f} %")
+        self.metricas_ui["nivel"].set(nivel)
         t.insert("end", f"Imagen: {self.ruta.name}   |   tipo: "
                         f"{'color' if r.es_color else 'blanco y negro'}   |   "
                         f"umbral Otsu ajustado: {r.umbral_otsu:.1f}   |   "
@@ -446,7 +559,7 @@ class App(tk.Tk):
             t.insert("end", "Regiones descartadas: " + ", ".join(
                 f"#{g['id']} ({g['area_pct']:.1f}%, {g['motivo']})" for g in grandes) + "\n")
 
-    # ---------------------------------------------------------------- guardar
+    # guardar
     def guardar(self):
         if self.resultado is None:
             return
